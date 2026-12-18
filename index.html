@@ -50,7 +50,8 @@ header{background:linear-gradient(135deg,var(--navy),var(--navy2) 60%,#1a3a7a);c
 
 /* Board */
 main{padding:14px 16px 40px}
-.board{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;align-items:start}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.col,.list,.card{min-width:0}
 .col{background:#fff;border-radius:var(--r);border:1px solid var(--line);min-height:200px;display:flex;flex-direction:column}
 .col.unsure{background:var(--amber-soft);border:2px dashed #f2c46b}
 .colhead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
@@ -140,6 +141,8 @@ main{padding:14px 16px 40px}
 .who button{background:#eef2f7;padding:10px;font-weight:600}
 .who button.on{background:var(--navy);color:#fff}
 .err{color:var(--red);font-size:13px;margin-top:8px;min-height:18px}
+.more{margin-top:14px}
+.more summary{font-size:13px;color:var(--muted);cursor:pointer}
 
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 14px;border-radius:12px;z-index:70;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100% - 24px)}
 .toast button{background:#fff;color:var(--navy);padding:6px 10px;font-weight:700;font-size:12px}
@@ -151,19 +154,41 @@ main{padding:14px 16px 40px}
   header{padding:12px}
   .search{order:5;flex-basis:100%}
   .tabs{display:flex}
-  .board{grid-template-columns:1fr}
+  .board{grid-template-columns:minmax(0,1fr)}
   .col{display:none}
   .col.show{display:flex}
   main{padding:10px 12px 40px}
   .msg{max-width:100%}
   #adsBtn{display:none}
-  header{padding-top:calc(12px + env(safe-area-inset-top))}
+  header{padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
+  .hrow{gap:8px}
+  .brand{order:1;font-size:14px}
   .brand small{display:none}
-  .mini{padding:9px 12px;font-size:13px}
-  .cbtns{margin-left:0;width:100%}
-  .cbtns .mini{flex:1;text-align:center}
-  .card{padding:12px}
-  .csnip{font-size:14px}
+  #refreshBtn{order:2;margin-left:auto}
+  #settingsBtn{order:3}
+  .hbtn{padding:7px 10px}
+  .meter{order:4;font-size:12px;padding:4px 10px;gap:6px}
+  .meter b{font-size:13px}
+  .search{order:5}
+  .search input{padding:8px 10px}
+  .tabs{gap:6px;padding:10px 12px 2px;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{padding:7px 10px;font-size:13px}
+  .col,.col.unsure{border:0;background:transparent;min-height:0}
+  .colhead{display:none}
+  .colsub{padding:2px 2px 8px;font-size:12px}
+  .list{padding:0;gap:10px}
+  .mini{padding:9px 8px;font-size:13px}
+  .cbtns{margin-left:0;width:100%;flex-wrap:nowrap}
+  .cbtns .mini{flex:1;text-align:center;white-space:nowrap;min-width:0}
+  .cbtns .mini.bad{flex:0 0 auto;padding:9px 12px}
+  .panel .crow .sp{display:none}
+  .card{padding:12px;border-radius:14px}
+  .card.unread{border-left-width:4px}
+  .csnip{font-size:13px;-webkit-line-clamp:1}
+  .cfoot{margin-top:6px}
+  .panel{padding:18px}
+  .who button{padding:12px}
   .mbtn{padding:9px 12px}
   .compose textarea{font-size:16px}
   .search input{font-size:16px}
@@ -179,7 +204,7 @@ main{padding:14px 16px 40px}
     <div class="brand">ALT · INBOX<small>cranbourne@ sorted for the team</small></div>
     <div class="meter" id="meter"><span class="spin"></span></div>
     <form class="search" id="searchForm">
-      <input id="q" type="search" placeholder="Search all emails, including done ones" autocomplete="off">
+      <input id="q" type="search" placeholder="Search emails" autocomplete="off">
       <button class="hbtn" type="submit">Search</button>
     </form>
     <button class="hbtn" id="adsBtn" type="button">Ads</button>
@@ -217,11 +242,13 @@ main{padding:14px 16px 40px}
       <label for="link">Connection link</label>
       <input id="link" type="url" placeholder="https://script.google.com/macros/s/.../exec">
     </div>
-    <label>Who mostly uses this device?</label>
+    <label>Who are you?</label>
     <div class="who" id="who"></div>
-    <label for="sig">Sign off added to replies</label>
-    <p style="margin:0 0 6px;font-size:12px">If your Gmail signature has been copied into the app, replies use that (with the logo) instead.</p>
-    <textarea id="sig"></textarea>
+    <details class="more">
+      <summary>Text sign off (optional)</summary>
+      <p style="margin:6px 0;font-size:12px">Replies use your Gmail signature with the logo. This text is only used if there isn't one.</p>
+      <textarea id="sig"></textarea>
+    </details>
     <div class="err" id="setupErr"></div>
     <div class="crow">
       <button class="btn ghost hidden" id="setupCancel" type="button">Cancel</button>
@@ -437,9 +464,15 @@ function cardHtml(t, opts){
   return '<div class="card'+(t.unread?' unread':'')+'" data-id="'+esc(t.id)+'">' +
     '<div class="ctop"><span class="cname">'+esc(t.name)+'</span><span class="ctime">'+when(t.date)+'</span></div>' +
     '<div class="csub">'+esc(t.subject)+'</div>' +
-    '<div class="csnip">'+esc(t.snippet)+'</div>' +
+    '<div class="csnip">'+esc(cleanSnip(t.snippet))+'</div>' +
     '<div class="cfoot">'+(t.bucket==='ads'||opts.search?'':status)+(t.count>1?'<span class="pill count">'+t.count+' messages</span>':'')+
     '<span class="cbtns">'+btns+'</span></div></div>';
+}
+// Some designed emails start with bits of page code in their plain text. Hide that from the preview.
+function cleanSnip(s){
+  s = String(s || '');
+  const c = s.replace(/@import[^;]*;?/gi, '').replace(/[^{}]*\{[^}]*\}?/g, ' ').replace(/\[image:[^\]]*\]/gi, '').replace(/\s+/g, ' ').trim();
+  return c.length > 8 ? c : (/[{}]|@import/.test(s) ? 'Open to view this email' : s);
 }
 function bindCards(root){
   root.querySelectorAll('.card').forEach(card => {
