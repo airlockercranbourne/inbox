@@ -116,6 +116,8 @@ main{padding:14px 16px 40px}
 .mhead b{color:var(--ink);font-size:13px}
 .mbody{white-space:pre-wrap;word-wrap:break-word;line-height:1.5}
 .mfull{margin-top:6px;font-size:12px;color:var(--blue);background:none;padding:0}
+.mframe{width:100%;border:0;display:block;min-height:40px;background:#fff;border-radius:8px}
+.msg:has(.mframe){width:100%;max-width:100%}
 .att{font-size:12px;color:var(--muted);margin-top:6px}
 .compose{border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#fff}
 .compose textarea{width:100%;min-height:96px;max-height:40vh;border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
@@ -123,6 +125,8 @@ main{padding:14px 16px 40px}
 .crow select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
 .crow .sp{flex:1}
 .signprev{font-size:12px;color:var(--muted);white-space:pre-wrap;margin-top:6px;border-left:3px solid var(--line);padding-left:8px}
+.signprev.html{white-space:normal;color:inherit;max-height:150px;overflow:auto;border-left:0;padding-left:0;font-size:12px;zoom:.85}
+.signprev.html img{max-width:100%;height:auto}
 
 /* Setup + settings */
 .overlay{position:fixed;inset:0;background:linear-gradient(135deg,var(--navy),#1a3a7a);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -216,6 +220,7 @@ main{padding:14px 16px 40px}
     <label>Who mostly uses this device?</label>
     <div class="who" id="who"></div>
     <label for="sig">Sign off added to replies</label>
+    <p style="margin:0 0 6px;font-size:12px">If your Gmail signature has been copied into the app, replies use that (with the logo) instead.</p>
     <textarea id="sig"></textarea>
     <div class="err" id="setupErr"></div>
     <div class="crow">
@@ -251,7 +256,7 @@ const store = {
 };
 const S = {
   key: store.get('key',''), link: store.get('link',''), who: store.get('who',''),
-  sigs: store.get('sigs', {}), threads: [], stats: null, tab: null, view: 'board',
+  sigs: store.get('sigs', {}), gsigs: store.get('gsigs', {}), threads: [], stats: null, tab: null, view: 'board',
   open: null, busy: false
 };
 const apiUrl = () => API_URL || S.link;
@@ -344,8 +349,21 @@ async function load(quiet){
   try{ applyBoard(await api('board')); }
   catch(e){ $('#meter').textContent = 'Could not load'; if (!quiet) toast(e.message); }
 }
+let sigsLoaded = false;
+function loadSigs(){
+  if (sigsLoaded) return; sigsLoaded = true;
+  api('sigs').then(g => { S.gsigs = g || {}; store.set('gsigs', S.gsigs); }).catch(() => { sigsLoaded = false; });
+}
+function cleanSig(h){
+  const d = document.createElement('div'); d.innerHTML = h;
+  d.querySelectorAll('script,style,iframe,object').forEach(x => x.remove());
+  d.querySelectorAll('*').forEach(el => [...el.attributes].forEach(a => { if (/^on/i.test(a.name)) el.removeAttribute(a.name); }));
+  d.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  return d.innerHTML;
+}
 function applyBoard(d){
   S.threads = d.threads; S.stats = d.stats;
+  loadSigs();
   if (!S.tab){
     const c = byBucket();
     S.tab = c.unsure.length ? 'unsure' : (S.who === 'Sarah' ? 'sarah' : (S.who === 'Cindy' || S.who === 'Kristy') ? 'team' : 'unsure');
@@ -566,6 +584,15 @@ async function openThread(id){
     if (t) render();
   }catch(e){ d.querySelector('.loading').textContent = e.message; }
 }
+function frameDoc(html){
+  const css = '<style>html,body{margin:0;padding:0;background:#fff;color:#0f172a;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;overflow-x:auto;word-wrap:break-word}' +
+    'img{max-width:100%!important;height:auto!important}table{max-width:100%!important}' +
+    'body:not(.full) .gmail_quote,body:not(.full) blockquote,body:not(.full) .yahoo_quoted,body:not(.full) #divRplyFwdMsg,body:not(.full) #divRplyFwdMsg~*,body:not(.full) #appendonsend~*{display:none!important}</style>';
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank">' + css + '</head><body>' + html + '</body></html>';
+}
+function fitFrame(f){
+  try{ const d = f.contentDocument; if (!d || !d.body) return; f.style.height = Math.min(Math.max(d.documentElement.scrollHeight, 40), 4000) + 'px'; }catch(e){}
+}
 function closeThread(){
   S.open = null;
   $('#drawer').classList.add('hidden'); $('#scrim').classList.add('hidden');
@@ -593,12 +620,15 @@ function renderThread(th){
       '<a class="mbtn" href="'+gmailLink(th.id)+'" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open in Gmail ↗</a>' +
       '<label class="remember"><input type="checkbox" id="dRemember"> When I change the folder, always send this sender there</label>' +
     '</div>' +
-    '<div class="convo" id="convo">' + th.messages.map(m =>
+    '<div class="convo" id="convo">' + th.messages.map((m, i) =>
       '<div class="msg '+(m.mine?'mine':'')+'">' +
         '<div class="mhead"><b>'+(m.mine ? 'ALT'+(m.by?' · '+esc(m.by):'') : esc(m.name))+'</b>' +
         '<span>'+(m.mine ? 'to '+esc(m.to) : esc(m.email))+'</span><span style="margin-left:auto">'+when(m.date)+'</span></div>' +
-        '<div class="mbody" data-short="1">'+esc(m.body)+'</div>' +
-        (m.full ? '<button class="mfull" data-full="'+esc(m.full)+'" data-body="'+esc(m.body)+'">Show full email</button>' : '') +
+        (m.html
+          ? '<iframe class="mframe" data-i="'+i+'" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Email"></iframe>' +
+            '<button class="mfull" data-frame="'+i+'">Show full email</button>'
+          : '<div class="mbody" data-short="1">'+esc(m.body)+'</div>' +
+            (m.full ? '<button class="mfull" data-full="'+esc(m.full)+'" data-body="'+esc(m.body)+'">Show full email</button>' : '')) +
         (m.attachments.length ? '<div class="att">📎 '+m.attachments.map(esc).join(', ')+' (open in Gmail to view)</div>' : '') +
       '</div>').join('') + '</div>' +
     (hasIncoming ?
@@ -616,7 +646,19 @@ function renderThread(th){
 
   $('#dx').onclick = closeThread;
   const convo = $('#convo'); convo.scrollTop = convo.scrollHeight;
-  convo.querySelectorAll('.mfull').forEach(b => b.onclick = () => {
+  convo.querySelectorAll('.mframe').forEach(f => {
+    const m = th.messages[+f.dataset.i];
+    f.onload = () => { fitFrame(f); setTimeout(() => fitFrame(f), 400); setTimeout(() => { fitFrame(f); convo.scrollTop = convo.scrollHeight; }, 1200); };
+    f.srcdoc = frameDoc(m.html);
+  });
+  convo.querySelectorAll('.mfull[data-frame]').forEach(b => b.onclick = () => {
+    const f = convo.querySelector('.mframe[data-i="'+b.dataset.frame+'"]');
+    const doc = f.contentDocument; if (!doc) return;
+    const showing = doc.body.classList.toggle('full');
+    b.textContent = showing ? 'Show less' : 'Show full email';
+    fitFrame(f);
+  });
+  convo.querySelectorAll('.mfull:not([data-frame])').forEach(b => b.onclick = () => {
     const body = b.previousElementSibling, full = body.dataset.short === '1';
     body.textContent = full ? b.dataset.full : b.dataset.body;
     body.dataset.short = full ? '0' : '1';
@@ -648,7 +690,11 @@ function renderThread(th){
   const ta = $('#reply'), sel = $('#signAs');
   ta.value = store.get(draftKey, '');
   ta.oninput = () => store.set(draftKey, ta.value);
-  const showSig = () => { $('#sigPrev').textContent = sigFor(sel.value); };
+  const showSig = () => {
+    const g = S.gsigs[sel.value];
+    if (g){ $('#sigPrev').innerHTML = cleanSig(g); $('#sigPrev').classList.add('html'); }
+    else { $('#sigPrev').textContent = sigFor(sel.value); $('#sigPrev').classList.remove('html'); }
+  };
   sel.onchange = showSig; showSig();
   const send = async done => {
     const body = ta.value.trim();
@@ -658,7 +704,7 @@ function renderThread(th){
     (done ? b2 : b1).innerHTML = '<span class="spin"></span> Sending';
     try{
       const team = th.bucket === 'team' && th.inInbox;
-      await api('reply', { id: th.id, body, signoff: sigFor(sel.value), by: sel.value === 'Team' ? 'ALT Team' : sel.value, all: $('#replyAll').checked, done: done && !team });
+      await api('reply', { id: th.id, body, signoff: sigFor(sel.value), sigName: S.gsigs[sel.value] ? sel.value : '', by: sel.value === 'Team' ? 'ALT Team' : sel.value, all: $('#replyAll').checked, done: done && !team });
       store.set(draftKey, '');
       if (done && team){
         // Cindy & Kristy pile: sending ticks the sender; the other person still needs to tick
