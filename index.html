@@ -23,7 +23,11 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;-webkit-font-smoothing:antialiased}
-button{font:inherit;cursor:pointer;border:0;border-radius:10px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:10px;-webkit-appearance:none;appearance:none}
+.moveSel{display:none;border:0;border-radius:10px;background:#eef2f7;font-weight:600}
+.openReply{display:none;gap:8px}
+.openReply button{flex:1}
+.sigNote{display:none;font-size:12px;color:var(--green);margin-top:6px}
 input,textarea,select{font:inherit;color:inherit}
 .hidden{display:none!important}
 
@@ -189,6 +193,26 @@ main{padding:14px 16px 40px}
   .cfoot{margin-top:6px}
   .panel{padding:18px}
   .who button{padding:12px}
+  /* opened email on a phone */
+  .drawer{padding-top:env(safe-area-inset-top);height:100dvh}
+  .dhead{padding:10px 12px;align-items:center}
+  .dhead h3{font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .x{width:34px;height:34px}
+  .dtools{padding:8px 12px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .dtools::-webkit-scrollbar{display:none}
+  .dtools .lbl,.dtools .mbtn[data-to],.dtools .remember{display:none}
+  .dtools .mbtn,.dtools select{flex:0 0 auto;white-space:nowrap;padding:8px 10px;font-size:13px}
+  .moveSel{display:block!important;max-width:42vw}
+  .dtools .gm{font-size:0;padding:8px 10px}
+  .dtools .gm::after{content:'Gmail ↗';font-size:13px}
+  .convo{padding:10px}
+  .msg{padding:10px}
+  .compose{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  .compose.closed > *{display:none!important}
+  .compose.closed > .openReply{display:flex!important}
+  .compose textarea{min-height:110px}
+  .signprev.html{display:none}
+  .sigNote{display:block!important}
   .mbtn{padding:9px 12px}
   .compose textarea{font-size:16px}
   .search input{font-size:16px}
@@ -624,7 +648,14 @@ function frameDoc(html){
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank">' + css + '</head><body>' + html + '</body></html>';
 }
 function fitFrame(f){
-  try{ const d = f.contentDocument; if (!d || !d.body) return; f.style.height = Math.min(Math.max(d.documentElement.scrollHeight, 40), 4000) + 'px'; }catch(e){}
+  try{
+    const d = f.contentDocument; if (!d || !d.body) return;
+    // Shrink wide emails (like big tables) so they fit the screen, the way Gmail does
+    d.body.style.zoom = '';
+    const w = f.clientWidth, sw = d.documentElement.scrollWidth;
+    if (w > 0 && sw > w + 4) d.body.style.zoom = Math.max(w / sw, 0.4).toFixed(3);
+    f.style.height = Math.min(Math.max(d.documentElement.scrollHeight, 40), 5000) + 'px';
+  }catch(e){}
 }
 function closeThread(){
   S.open = null;
@@ -641,6 +672,7 @@ function renderThread(th){
   d.innerHTML =
     '<div class="dhead"><h3>'+esc(th.subject)+'</h3><button class="x" id="dx" title="Close">✕</button></div>' +
     '<div class="dtools"><span class="lbl">Folder:</span>' +
+      '<select class="moveSel" id="dMove" title="Move to">' + ['sarah','unsure','team'].map(b => '<option value="'+b+'" '+(th.bucket===b?'selected':'')+'>'+(th.bucket===b?'In: ':'Move to ')+FOLDERS[b].name+'</option>').join('') + '</select>' +
       ['sarah','unsure','team'].map(b => '<button class="mbtn '+(th.bucket===b?'cur':'')+'" data-to="'+b+'">'+FOLDERS[b].name+'</button>').join('') +
       '<span style="flex:1"></span>' +
       (!th.inInbox ? '<button class="mbtn" id="dBack">Bring back to inbox</button>'
@@ -650,7 +682,7 @@ function renderThread(th){
           }).join('')
         : '<button class="mbtn" id="dDone" style="background:var(--green-soft);color:var(--green)">✓ Done</button>') +
       '<button class="mbtn" id="dAd" style="background:var(--red-soft);color:var(--red)">Ad 🗑</button>' +
-      '<a class="mbtn" href="'+gmailLink(th.id)+'" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open in Gmail ↗</a>' +
+      '<a class="mbtn gm" href="'+gmailLink(th.id)+'" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open in Gmail ↗</a>' +
       '<label class="remember"><input type="checkbox" id="dRemember"> When I change the folder, always send this sender there</label>' +
     '</div>' +
     '<div class="convo" id="convo">' + th.messages.map((m, i) =>
@@ -665,9 +697,11 @@ function renderThread(th){
         (m.attachments.length ? '<div class="att">📎 '+m.attachments.map(esc).join(', ')+' (open in Gmail to view)</div>' : '') +
       '</div>').join('') + '</div>' +
     (hasIncoming ?
-    '<div class="compose">' +
+    '<div class="compose'+(isMobile() && !store.get(draftKey, '') ? ' closed' : '')+'">' +
+      '<div class="openReply"><button class="btn" id="openReply">Reply</button></div>' +
       '<textarea id="reply" placeholder="Write a reply… it sends from cranbourne@"></textarea>' +
       '<div class="signprev" id="sigPrev"></div>' +
+      '<div class="sigNote" id="sigNote"></div>' +
       '<div class="crow">' +
         '<select id="signAs" title="Sign off as">' + ['Sarah','Cindy','Kristy','Team'].map(n => '<option value="'+n+'" '+(n===who?'selected':'')+'>Sign as '+(n==='Team'?'ALT Team':n)+'</option>').join('') + '</select>' +
         '<label style="font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" id="replyAll"> Reply all</label>' +
@@ -697,15 +731,18 @@ function renderThread(th){
     body.dataset.short = full ? '0' : '1';
     b.textContent = full ? 'Show less' : 'Show full email';
   });
-  d.querySelectorAll('.dtools .mbtn[data-to]').forEach(b => b.onclick = async () => {
-    const to = b.dataset.to; if (to === th.bucket) return;
-    const remember = $('#dRemember').checked;
-    d.querySelectorAll('.dtools .mbtn[data-to]').forEach(x => x.classList.toggle('cur', x === b));
+  const moveTo = async (to, remember) => {
+    if (to === th.bucket) return;
     th.bucket = to;
     if (!findT(th.id)){ // from search, not in inbox list
       try{ await api('move', { id: th.id, bucket: to, remember }); toast('Moved to '+FOLDERS[to].name+'.'); }catch(e){ toast(e.message); }
     } else moveThread(th.id, to, remember);
+  };
+  d.querySelectorAll('.dtools .mbtn[data-to]').forEach(b => b.onclick = () => {
+    d.querySelectorAll('.dtools .mbtn[data-to]').forEach(x => x.classList.toggle('cur', x === b));
+    moveTo(b.dataset.to, $('#dRemember').checked);
   });
+  $('#dMove').onchange = e => { moveTo(e.target.value, false); closeThread(); };
   const dd = $('#dDone'); if (dd) dd.onclick = () => { closeThread(); doneThread(th.id); };
   const db = $('#dBack'); if (db) db.onclick = async () => { try{ await api('unarchive', { id: th.id }); toast('Back in the inbox.'); closeThread(); load(true); }catch(e){ toast(e.message); } };
   $('#dAd').onclick = () => {
@@ -721,12 +758,13 @@ function renderThread(th){
 
   if (!hasIncoming) return;
   const ta = $('#reply'), sel = $('#signAs');
+  $('#openReply').onclick = () => { d.querySelector('.compose').classList.remove('closed'); ta.focus(); };
   ta.value = store.get(draftKey, '');
   ta.oninput = () => store.set(draftKey, ta.value);
   const showSig = () => {
     const g = S.gsigs[sel.value];
-    if (g){ $('#sigPrev').innerHTML = cleanSig(g); $('#sigPrev').classList.add('html'); }
-    else { $('#sigPrev').textContent = sigFor(sel.value); $('#sigPrev').classList.remove('html'); }
+    if (g){ $('#sigPrev').innerHTML = cleanSig(g); $('#sigPrev').classList.add('html'); $('#sigNote').textContent = '✓ Your Gmail signature with the logo will be added'; }
+    else { $('#sigPrev').textContent = sigFor(sel.value); $('#sigPrev').classList.remove('html'); $('#sigNote').textContent = ''; }
   };
   sel.onchange = showSig; showSig();
   const send = async done => {
