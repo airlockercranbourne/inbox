@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>ALT Inbox</title>
+<meta name="theme-color" content="#0b1730">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ALT Inbox">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <style>
 :root{
   --navy:#0b1730; --navy2:#13244a; --blue:#1d5bd8; --blue-soft:#e8f0ff;
@@ -76,6 +84,9 @@ main{padding:14px 16px 40px}
 .mini.go:hover{background:var(--blue)}
 .mini.ok{background:var(--green-soft);color:var(--green)}
 .mini.bad{background:var(--red-soft);color:var(--red)}
+.mini.tick{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+.mini.tick.on{background:var(--green-soft);border-color:#9fdcb4;color:var(--green)}
+.pill.wait{background:var(--amber-soft);color:var(--amber)}
 
 /* Ads view */
 .adsbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:12px}
@@ -142,6 +153,18 @@ main{padding:14px 16px 40px}
   main{padding:10px 12px 40px}
   .msg{max-width:100%}
   #adsBtn{display:none}
+  header{padding-top:calc(12px + env(safe-area-inset-top))}
+  .brand small{display:none}
+  .mini{padding:9px 12px;font-size:13px}
+  .cbtns{margin-left:0;width:100%}
+  .cbtns .mini{flex:1;text-align:center}
+  .card{padding:12px}
+  .csnip{font-size:14px}
+  .mbtn{padding:9px 12px}
+  .compose textarea{font-size:16px}
+  .search input{font-size:16px}
+  .crow .btn{flex:1}
+  .toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 }
 </style>
 </head>
@@ -213,6 +236,7 @@ const FOLDERS = {
   team:   { name: 'Cindy & Kristy',   color: '#0b1730', sub: 'Coach emails and other important conversations' },
   ads:    { name: 'Ads',              color: '#94a3b8', sub: '' }
 };
+const TEAM = ['Cindy', 'Kristy'];
 const SIGNOFFS = {
   Sarah:  'Kind regards,\nSarah\nMember Experience & Administration Coordinator\nAir Locker Training Cranbourne',
   Cindy:  'Kind regards,\nCindy\nAir Locker Training Cranbourne',
@@ -263,16 +287,17 @@ function when(iso){
   return d.toLocaleDateString([], {day:'numeric', month:'short'});
 }
 let toastTimer;
-function toast(msg, actionLabel, action){
+function toast(msg, actionLabel, action, label2, action2){
   document.querySelectorAll('.toast').forEach(t => t.remove());
   const t = document.createElement('div');
   t.className = 'toast';
   t.innerHTML = '<span>'+esc(msg)+'</span>';
-  if (actionLabel){
-    const b = document.createElement('button'); b.textContent = actionLabel;
-    b.onclick = () => { t.remove(); action(); };
+  [[actionLabel, action], [label2, action2]].forEach(([l, fn]) => {
+    if (!l) return;
+    const b = document.createElement('button'); b.textContent = l;
+    b.onclick = () => { t.remove(); fn(); };
     t.appendChild(b);
-  }
+  });
   document.body.appendChild(t);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), actionLabel ? 9000 : 3500);
@@ -365,9 +390,13 @@ function render(){
 }
 function cardHtml(t, opts){
   opts = opts || {};
-  const status = t.replied
+  let status = t.replied
     ? '<span class="pill done">Replied'+(t.repliedBy?' · '+esc(t.repliedBy):'')+' ✓</span>'
     : '<span class="pill need">Needs reply</span>';
+  if (t.bucket === 'team' && !opts.search){
+    const seen = TEAM.filter(n => t.seen && t.seen[n]);
+    if (seen.length) status += '<span class="pill wait">Seen by '+seen.join(' & ')+' · waiting for '+TEAM.filter(n => !seen.includes(n)).join(' & ')+'</span>';
+  }
   let btns = '';
   if (opts.search){
     btns = '<span class="pill folder">'+esc(t.bucket ? FOLDERS[t.bucket].name : 'No folder')+'</span>' +
@@ -375,11 +404,14 @@ function cardHtml(t, opts){
   } else if (t.bucket === 'unsure'){
     btns = '<button class="mini go" data-act="move" data-to="sarah">→ Sarah</button>' +
            '<button class="mini go" data-act="move" data-to="team">→ Cindy & Kristy</button>' +
-           '<button class="mini" data-act="move" data-to="ads" title="Move to Ads">Ad</button>';
-  } else if (t.bucket === 'sarah' || t.bucket === 'team'){
-    const other = t.bucket === 'sarah' ? 'team' : 'sarah';
-    btns = '<button class="mini" data-act="move" data-to="'+other+'" title="Wrong pile">⇄ '+FOLDERS[other].name+'</button>' +
+           '<button class="mini bad" data-act="ad" title="Delete as an ad">Ad 🗑</button>';
+  } else if (t.bucket === 'sarah'){
+    btns = '<button class="mini" data-act="move" data-to="team" title="Wrong pile">⇄ Cindy & Kristy</button>' +
            '<button class="mini ok" data-act="done">✓ Done</button>';
+  } else if (t.bucket === 'team'){
+    btns = '<button class="mini" data-act="move" data-to="sarah" title="Wrong pile">⇄ Sarah</button>' +
+      TEAM.map(n => '<button class="mini tick'+(t.seen && t.seen[n] ? ' on' : '')+'" data-act="seen" data-who="'+n+'">'+
+        (t.seen && t.seen[n] ? '✓ '+n : n+' done')+'</button>').join('');
   } else if (t.bucket === 'ads'){
     btns = '<button class="mini" data-act="move" data-to="unsure">Not an ad</button>' +
            '<button class="mini bad" data-act="trash">Delete</button>';
@@ -402,10 +434,13 @@ function bindCards(root){
       if (act === 'move') moveThread(id, b.dataset.to);
       if (act === 'done') doneThread(id);
       if (act === 'trash') trashThread(id);
+      if (act === 'ad') adThread(id);
+      if (act === 'seen') seenThread(id, b.dataset.who);
     };
   });
 }
 function findT(id){ return S.threads.find(t => t.id === id); }
+function tSeen(id){ const t = findT(id); return (t && t.seen) || {}; }
 
 /* ---------- actions ---------- */
 async function moveThread(id, to, remember){
@@ -432,6 +467,31 @@ async function doneThread(id){
       await api('unarchive', { id }); load(true);
     });
   }catch(e){ if (t){ S.threads.splice(i, 0, t); render(); } toast(e.message); }
+}
+async function adThread(id, remember){
+  const i = S.threads.findIndex(t => t.id === id); const t = S.threads[i];
+  if (i > -1){ S.threads.splice(i, 1); if (S.stats) S.stats.cleared++; render(); }
+  try{
+    await api('ad', { id, remember: !!remember });
+    if (remember) toast('Deleted. Future emails from this sender go to Ads.');
+    else toast('Deleted from Gmail (in Trash for 30 days).',
+      'Undo', async () => { await api('unarchive', { id }); load(true); },
+      t && t.email ? 'Always an ad' : null, async () => { await api('move', { id, bucket: 'ads', remember: true }).catch(()=>{}); toast('Got it. Future emails from this sender go to Ads.'); });
+  }catch(e){ if (t){ S.threads.splice(i, 0, t); render(); } toast(e.message); }
+}
+async function seenThread(id, who){
+  const t = findT(id); if (!t) return;
+  const had = !!(t.seen && t.seen[who]);
+  t.seen = Object.assign({}, t.seen); if (had) delete t.seen[who]; else t.seen[who] = new Date().toISOString();
+  const both = TEAM.every(n => t.seen[n]);
+  if (both){ S.threads = S.threads.filter(x => x.id !== id); if (S.stats) S.stats.cleared++; }
+  render();
+  try{
+    const r = await api('seen', { id, who, undo: had });
+    if (r.archived) toast('Both ticked ✓ Removed from the inbox (still in search).');
+    else if (!had) toast(who+' ticked. Waiting for '+TEAM.filter(n => !r.seen[n]).join(' & ')+'.');
+    else toast(who+' unticked.');
+  }catch(e){ toast(e.message); load(true); }
 }
 async function trashThread(id){
   const i = S.threads.findIndex(t => t.id === id); const t = S.threads[i];
@@ -521,11 +581,15 @@ function renderThread(th){
   d.innerHTML =
     '<div class="dhead"><h3>'+esc(th.subject)+'</h3><button class="x" id="dx" title="Close">✕</button></div>' +
     '<div class="dtools"><span class="lbl">Folder:</span>' +
-      ['sarah','unsure','team','ads'].map(b => '<button class="mbtn '+(th.bucket===b?'cur':'')+'" data-to="'+b+'">'+FOLDERS[b].name+'</button>').join('') +
+      ['sarah','unsure','team'].map(b => '<button class="mbtn '+(th.bucket===b?'cur':'')+'" data-to="'+b+'">'+FOLDERS[b].name+'</button>').join('') +
       '<span style="flex:1"></span>' +
-      (th.inInbox ? '<button class="mbtn" id="dDone" style="background:var(--green-soft);color:var(--green)">✓ Done</button>'
-                  : '<button class="mbtn" id="dBack">Bring back to inbox</button>') +
-      '<button class="mbtn" id="dTrash" style="background:var(--red-soft);color:var(--red)">Delete</button>' +
+      (!th.inInbox ? '<button class="mbtn" id="dBack">Bring back to inbox</button>'
+        : th.bucket === 'team' ? TEAM.map(n => {
+            const on = !!(tSeen(th.id)[n]);
+            return '<button class="mbtn dSeen" data-who="'+n+'" style="'+(on?'background:var(--green-soft);color:var(--green)':'')+'">'+(on?'✓ '+n:n+' done')+'</button>';
+          }).join('')
+        : '<button class="mbtn" id="dDone" style="background:var(--green-soft);color:var(--green)">✓ Done</button>') +
+      '<button class="mbtn" id="dAd" style="background:var(--red-soft);color:var(--red)">Ad 🗑</button>' +
       '<a class="mbtn" href="'+gmailLink(th.id)+'" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open in Gmail ↗</a>' +
       '<label class="remember"><input type="checkbox" id="dRemember"> When I change the folder, always send this sender there</label>' +
     '</div>' +
@@ -546,7 +610,7 @@ function renderThread(th){
         '<label style="font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" id="replyAll"> Reply all</label>' +
         '<span class="sp"></span>' +
         '<button class="btn ghost" id="sendOnly">Send</button>' +
-        '<button class="btn" id="sendDone">Send & Done</button>' +
+        '<button class="btn" id="sendDone">'+(th.bucket==='team' && th.inInbox ? 'Send & tick me ✓' : 'Send & Done')+'</button>' +
       '</div></div>'
     : '<div class="compose" style="color:var(--muted);font-size:13px">No one to reply to here (only emails sent from cranbourne@). Use Open in Gmail if needed.</div>');
 
@@ -569,11 +633,16 @@ function renderThread(th){
   });
   const dd = $('#dDone'); if (dd) dd.onclick = () => { closeThread(); doneThread(th.id); };
   const db = $('#dBack'); if (db) db.onclick = async () => { try{ await api('unarchive', { id: th.id }); toast('Back in the inbox.'); closeThread(); load(true); }catch(e){ toast(e.message); } };
-  $('#dTrash').onclick = () => {
-    const b = $('#dTrash');
-    if (b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; }
-    closeThread(); if (findT(th.id)) trashThread(th.id); else api('trash', { id: th.id }).then(() => toast('Deleted.')).catch(e => toast(e.message));
+  $('#dAd').onclick = () => {
+    closeThread();
+    if (findT(th.id)) adThread(th.id);
+    else api('ad', { id: th.id }).then(() => toast('Deleted.')).catch(e => toast(e.message));
   };
+  d.querySelectorAll('.dSeen').forEach(b => b.onclick = () => {
+    const who = b.dataset.who, willBoth = TEAM.every(n => n === who || tSeen(th.id)[n]) && !tSeen(th.id)[who];
+    seenThread(th.id, who);
+    if (willBoth) closeThread(); else renderThread(th);
+  });
 
   if (!hasIncoming) return;
   const ta = $('#reply'), sel = $('#signAs');
@@ -588,8 +657,17 @@ function renderThread(th){
     b1.disabled = b2.disabled = true;
     (done ? b2 : b1).innerHTML = '<span class="spin"></span> Sending';
     try{
-      await api('reply', { id: th.id, body, signoff: sigFor(sel.value), by: sel.value === 'Team' ? 'ALT Team' : sel.value, all: $('#replyAll').checked, done });
+      const team = th.bucket === 'team' && th.inInbox;
+      await api('reply', { id: th.id, body, signoff: sigFor(sel.value), by: sel.value === 'Team' ? 'ALT Team' : sel.value, all: $('#replyAll').checked, done: done && !team });
       store.set(draftKey, '');
+      if (done && team){
+        // Cindy & Kristy pile: sending ticks the sender; the other person still needs to tick
+        closeThread();
+        const t = findT(th.id); if (t) t.seen = {};
+        if (TEAM.includes(sel.value)) await seenThread(th.id, sel.value); else toast('Sent ✓');
+        load(true);
+        return;
+      }
       toast(done ? 'Sent and done ✓' : 'Sent ✓');
       if (done){ closeThread(); S.threads = S.threads.filter(t => t.id !== th.id); if (S.stats) S.stats.cleared++; render(); }
       else { const fresh = await api('thread', { id: th.id }); if (S.open === th.id) renderThread(fresh); }
